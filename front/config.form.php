@@ -1,10 +1,7 @@
+
 <?php
 
 declare(strict_types=1);
-
-include('../../../inc/includes.php');
-
-Session::checkRight('config', UPDATE);
 
 include('../../../inc/includes.php');
 
@@ -15,11 +12,15 @@ global $CFG_GLPI;
 $context = 'plugin:modernlabel';
 $logoDir = Plugin::getPhpDir('modernlabel') . '/public/img';
 $logoFs  = $logoDir . '/logo.png';
+$formUrl = $CFG_GLPI['root_doc'] . '/plugins/modernlabel/front/config.form.php';
 
 if (isset($_POST['save_config'])) {
     $width  = max(20, min(210, (int)($_POST['width_mm'] ?? 80)));
     $height = max(15, min(297, (int)($_POST['height_mm'] ?? 50)));
     $header = trim((string)($_POST['header_txt'] ?? 'PATRIMONIO TI'));
+
+    $allowedCodes = ['qr', 'barcode', 'none'];
+    $codeType     = in_array($_POST['code_type'] ?? 'qr', $allowedCodes, true) ? (string)$_POST['code_type'] : 'qr';
 
     if (!empty($_POST['remove_logo'])) {
         if (file_exists($logoFs)) {
@@ -41,25 +42,25 @@ if (isset($_POST['save_config'])) {
         'width_mm'   => (string)$width,
         'height_mm'  => (string)$height,
         'header_txt' => $header,
-        'show_qr'    => isset($_POST['show_qr']) ? '1' : '0',
+        'code_type'  => $codeType,
+        'show_qr'    => ($codeType !== 'none') ? '1' : '0',
         'show_ser'   => isset($_POST['show_ser']) ? '1' : '0',
         'show_loc'   => isset($_POST['show_loc']) ? '1' : '0',
     ]);
 
     Session::addMessageAfterRedirect(__('Configuracoes da etiqueta salvas com sucesso.', 'modernlabel'), false, INFO);
-    Html::redirect($CFG_GLPI['root_doc'] . '/plugins/modernlabel/front/config.form.php');
+    Html::redirect($formUrl);
 }
 
-$cfg     = Config::getConfigurationValues($context);
-$wVal    = htmlspecialchars((string)($cfg['width_mm'] ?? '80'), ENT_QUOTES, 'UTF-8');
-$hVal    = htmlspecialchars((string)($cfg['height_mm'] ?? '50'), ENT_QUOTES, 'UTF-8');
-$hdrVal  = htmlspecialchars((string)($cfg['header_txt'] ?? 'PATRIMONIO TI'), ENT_QUOTES, 'UTF-8');
-$hasLogo = file_exists($logoFs);
-$logoUrl = $hasLogo ? ($CFG_GLPI['root_doc'] . '/plugins/modernlabel/public/img/logo.png?v=' . filemtime($logoFs)) : '';
-$showQr  = ($cfg['show_qr'] ?? '1') === '1';
-$showSr  = ($cfg['show_ser'] ?? '1') === '1';
-$showLc  = ($cfg['show_loc'] ?? '1') === '1';
-$formUrl = $CFG_GLPI['root_doc'] . '/plugins/modernlabel/front/config.form.php';
+$cfg      = Config::getConfigurationValues($context);
+$wVal     = htmlspecialchars((string)($cfg['width_mm'] ?? '80'), ENT_QUOTES, 'UTF-8');
+$hVal     = htmlspecialchars((string)($cfg['height_mm'] ?? '50'), ENT_QUOTES, 'UTF-8');
+$hdrVal   = htmlspecialchars((string)($cfg['header_txt'] ?? 'PATRIMONIO TI'), ENT_QUOTES, 'UTF-8');
+$hasLogo  = file_exists($logoFs);
+$logoUrl  = $hasLogo ? ($CFG_GLPI['root_doc'] . '/plugins/modernlabel/public/img/logo.png?v=' . filemtime($logoFs)) : '';
+$codeType = (string)($cfg['code_type'] ?? (($cfg['show_qr'] ?? '1') === '1' ? 'qr' : 'none'));
+$showSr   = ($cfg['show_ser'] ?? '1') === '1';
+$showLc   = ($cfg['show_loc'] ?? '1') === '1';
 
 Html::header(__('Modern Label - Configuracao', 'modernlabel'), $formUrl, 'config', 'plugins');
 
@@ -71,9 +72,9 @@ echo '<input type="hidden" name="logo_data" id="logo_data" value="">';
 echo '<div class="card-body">';
 
 echo '<div class="row g-3 mb-3">';
-echo '<div class="col-md-4"><label class="form-label fw-bold">Largura (mm)</label><input type="number" name="width_mm" class="form-control" min="20" max="210" value="' . $wVal . '" required></div>';
-echo '<div class="col-md-4"><label class="form-label fw-bold">Altura (mm)</label><input type="number" name="height_mm" class="form-control" min="15" max="297" value="' . $hVal . '" required></div>';
-echo '<div class="col-md-4"><label class="form-label fw-bold">Texto do Cabecalho</label><input type="text" name="header_txt" class="form-control" maxlength="50" value="' . $hdrVal . '"></div>';
+echo '<div class="col-md-3"><label class="form-label fw-bold">Largura (mm)</label><input type="number" name="width_mm" class="form-control" min="20" max="210" value="' . $wVal . '" required></div>';
+echo '<div class="col-md-3"><label class="form-label fw-bold">Altura (mm)</label><input type="number" name="height_mm" class="form-control" min="15" max="297" value="' . $hVal . '" required></div>';
+echo '<div class="col-md-6"><label class="form-label fw-bold">Texto do Cabecalho</label><input type="text" name="header_txt" class="form-control" maxlength="50" value="' . $hdrVal . '"></div>';
 echo '</div>';
 
 echo '<div class="mb-3">';
@@ -88,12 +89,19 @@ if ($hasLogo) {
 }
 echo '</div>';
 
-echo '<div class="mb-3">';
-echo '<label class="form-label fw-bold">Elementos Visiveis na Etiqueta</label><div class="d-flex flex-wrap gap-3">';
-echo '<label class="form-check"><input class="form-check-input" type="checkbox" name="show_qr" value="1"' . ($showQr ? ' checked' : '') . '><span class="form-check-label">Exibir QR Code (Link direto)</span></label>';
-echo '<label class="form-check"><input class="form-check-input" type="checkbox" name="show_ser" value="1"' . ($showSr ? ' checked' : '') . '><span class="form-check-label">Exibir Solicitante / N&ordm; de Serie</span></label>';
-echo '<label class="form-check"><input class="form-check-input" type="checkbox" name="show_loc" value="1"' . ($showLc ? ' checked' : '') . '><span class="form-check-label">Exibir Localizacao / Entidade</span></label>';
+echo '<div class="row g-3 mb-3">';
+echo '<div class="col-md-5"><label class="form-label fw-bold">Codigo Padrao da Etiqueta</label>';
+echo '<select name="code_type" class="form-select">';
+echo '<option value="qr"' . ($codeType === 'qr' ? ' selected' : '') . '>QR Code (Link direto para celular)</option>';
+echo '<option value="barcode"' . ($codeType === 'barcode' ? ' selected' : '') . '>Codigo de Barras (Code 128 - Leitor USB)</option>';
+echo '<option value="none"' . ($codeType === 'none' ? ' selected' : '') . '>Sem codigo</option>';
+echo '</select></div>';
+
+echo '<div class="col-md-7"><label class="form-label fw-bold">Campos Adicionais</label><div class="d-flex flex-wrap gap-3 pt-1">';
+echo '<label class="form-check"><input class="form-check-input" type="checkbox" name="show_ser" value="1"' . ($showSr ? ' checked' : '') . '><span class="form-check-label">Equipamento / N&ordm; de Serie</span></label>';
+echo '<label class="form-check"><input class="form-check-input" type="checkbox" name="show_loc" value="1"' . ($showLc ? ' checked' : '') . '><span class="form-check-label">Localizacao / Entidade</span></label>';
 echo '</div></div>';
+echo '</div>';
 
 echo '</div>';
 echo '<div class="card-footer text-end">';
@@ -129,4 +137,3 @@ document.getElementById("logo_picker").addEventListener("change", function(e) {
 </script>';
 
 Html::footer();
-

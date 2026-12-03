@@ -108,13 +108,13 @@ class PluginModernlabelLabel extends CommonGLPI {
     }
 
     public static function renderLabelPage(string $itemtype, array $ids): void {
-        global $CFG_GLPI;
+        global $DB, $CFG_GLPI;
 
         $cfg      = Config::getConfigurationValues('plugin:modernlabel');
         $widthMm  = max(20, min(210, (int)($cfg['width_mm'] ?? 80)));
         $heightMm = max(15, min(297, (int)($cfg['height_mm'] ?? 50)));
         $hdrText  = trim((string)($cfg['header_txt'] ?? 'PATRIMONIO TI'));
-        $showQr   = ($cfg['show_qr'] ?? '1') === '1';
+        $codeType = (string)($cfg['code_type'] ?? (($cfg['show_qr'] ?? '1') === '1' ? 'qr' : 'none'));
         $showSer  = ($cfg['show_ser'] ?? '1') === '1';
         $showLoc  = ($cfg['show_loc'] ?? '1') === '1';
 
@@ -139,12 +139,37 @@ class PluginModernlabelLabel extends CommonGLPI {
             $assetName  = trim((string)($fields['name'] ?? ('#' . $id)));
             $patrimonio = trim((string)($fields['otherserial'] ?? ''));
             $serial     = trim((string)($fields['serial'] ?? ''));
+            $linkedStr  = '';
             $dateFooter = date('d/m/Y');
 
             if ($isTicket) {
                 $patrimonio = 'CHAMADO #' . $id;
                 if (!empty($fields['date'])) {
                     $dateFooter = date('d/m/Y H:i', strtotime((string)$fields['date']));
+                }
+                if ($DB->tableExists('glpi_items_tickets')) {
+                    $itList = [];
+                    $itRes  = $DB->request([
+                        'SELECT' => ['itemtype', 'items_id'],
+                        'FROM'   => 'glpi_items_tickets',
+                        'WHERE'  => ['tickets_id' => (int)$id],
+                        'LIMIT'  => 2
+                    ]);
+                    foreach ($itRes as $row) {
+                        $subType = (string)$row['itemtype'];
+                        $subId   = (int)$row['items_id'];
+                        if (class_exists($subType) && $subId > 0) {
+                            $subObj = new $subType();
+                            if ($subObj->getFromDB($subId)) {
+                                $sName = trim((string)($subObj->fields['name'] ?? ''));
+                                $sPat  = trim((string)($subObj->fields['otherserial'] ?? ''));
+                                $itList[] = $sPat !== '' ? "{$sName} ({$sPat})" : $sName;
+                            }
+                        }
+                    }
+                    if (!empty($itList)) {
+                        $linkedStr = implode(', ', $itList);
+                    }
                 }
             }
 
@@ -173,14 +198,15 @@ class PluginModernlabelLabel extends CommonGLPI {
             $barcodeData = $isTicket ? (string)$id : ($patrimonio !== '' ? $patrimonio : (string)$id);
 
             $labels[] = [
-                'id'         => (int)$id,
-                'patrimonio' => $patrimonio !== '' ? $patrimonio : ('ID-' . $id),
-                'name'       => $assetName,
-                'serial'     => $serial !== '' ? $serial : '-',
-                'location'   => $locDisplay,
-                'date'       => $dateFooter,
-                'qr_svg'     => $showQr ? self::generateOfflineQrSvg($assetUrl) : '',
-                'bar_svg'    => self::generateOfflineBarcodeSvg($barcodeData),
+                'id'          => (int)$id,
+                'patrimonio'  => $patrimonio !== '' ? $patrimonio : ('ID-' . $id),
+                'name'        => $assetName,
+                'serial'      => $serial !== '' ? $serial : '-',
+                'linked_item' => $linkedStr,
+                'location'    => $locDisplay,
+                'date'        => $dateFooter,
+                'qr_svg'      => self::generateOfflineQrSvg($assetUrl),
+                'bar_svg'     => self::generateOfflineBarcodeSvg($barcodeData),
             ];
         }
 
@@ -194,6 +220,20 @@ class PluginModernlabelLabel extends CommonGLPI {
         $safeLogo = file_exists($logoFs)
             ? htmlspecialchars($CFG_GLPI['root_doc'] . '/plugins/modernlabel/public/img/logo.png?v=' . filemtime($logoFs), ENT_QUOTES, 'UTF-8')
             : '';
+
+        $initialSizeCls = '';
+        if ($widthMm <= 52 || $heightMm <= 32) {
+            $initialSizeCls = ' size-sm';
+        } elseif ($widthMm <= 65 || $heightMm <= 42) {
+            $initialSizeCls = ' size-md';
+        }
+
+        $initialModeCls = '';
+        if ($codeType === 'barcode') {
+            $initialModeCls = ' mode-barcode';
+        } elseif ($codeType === 'none') {
+            $initialModeCls = ' mode-none';
+        }
 
         header('Content-Type: text/html; charset=utf-8');
         ?>
@@ -333,7 +373,7 @@ class PluginModernlabelLabel extends CommonGLPI {
             display: flex;
             flex-direction: column;
             justify-content: center;
-            gap: 0.8mm;
+            gap: 0.7mm;
             overflow: hidden;
         }
         .lbl-pat {
@@ -351,7 +391,7 @@ class PluginModernlabelLabel extends CommonGLPI {
             text-overflow: ellipsis;
         }
         .lbl-loc {
-            font-size: 7.2pt;
+            font-size: 7pt;
             line-height: 1.15;
             color: #000;
             display: -webkit-box;
@@ -361,7 +401,7 @@ class PluginModernlabelLabel extends CommonGLPI {
             word-break: break-word;
         }
         .lbl-meta {
-            font-size: 6.8pt;
+            font-size: 6.6pt;
             line-height: 1.1;
             color: #111;
             white-space: nowrap;
@@ -371,6 +411,7 @@ class PluginModernlabelLabel extends CommonGLPI {
         .lbl-qr {
             width: 17mm;
             height: 17mm;
+            padding: 0.5mm;
             flex-shrink: 0;
             display: flex;
             align-items: center;
@@ -382,8 +423,8 @@ class PluginModernlabelLabel extends CommonGLPI {
             display: block;
         }
         .lbl-barcode {
-            margin-top: 0.6mm;
-            height: 6.5mm;
+            margin-top: 0.5mm;
+            height: 6mm;
             width: 100%;
             display: none;
             align-items: center;
@@ -409,6 +450,31 @@ class PluginModernlabelLabel extends CommonGLPI {
             white-space: nowrap;
             overflow: hidden;
         }
+
+        /* Escala automatica para etiquetas medias (60x40mm) */
+        .size-md .label-card { padding: 1.2mm 1.8mm; }
+        .size-md .lbl-logo { max-height: 3.8mm; max-width: 13mm; }
+        .size-md .lbl-hdr-text { font-size: 6.5pt; }
+        .size-md .lbl-id-pill { font-size: 6pt; padding: 0.2mm 1mm; }
+        .size-md .lbl-pat { font-size: 8.5pt; }
+        .size-md .lbl-name { font-size: 6.8pt; }
+        .size-md .lbl-loc, .size-md .lbl-meta { font-size: 6pt; }
+        .size-md .lbl-qr { width: 13.5mm; height: 13.5mm; }
+        .size-md .lbl-footer { font-size: 5.5pt; }
+
+        /* Escala automatica para etiquetas pequenas (50x30mm) */
+        .size-sm .label-card { padding: 1mm 1.4mm; }
+        .size-sm .lbl-header { padding-bottom: 0.5mm; margin-bottom: 0.5mm; }
+        .size-sm .lbl-logo { max-height: 3mm; max-width: 10mm; }
+        .size-sm .lbl-hdr-text { font-size: 5.5pt; }
+        .size-sm .lbl-id-pill { font-size: 5.2pt; padding: 0.1mm 0.8mm; }
+        .size-sm .lbl-pat { font-size: 7.2pt; }
+        .size-sm .lbl-name { font-size: 6pt; }
+        .size-sm .lbl-loc { font-size: 5.4pt; -webkit-line-clamp: 1; }
+        .size-sm .lbl-meta { display: none; }
+        .size-sm .lbl-qr { width: 10.5mm; height: 10.5mm; padding: 0.2mm; }
+        .size-sm .lbl-barcode { height: 4.5mm; }
+        .size-sm .lbl-footer { font-size: 5pt; padding-top: 0.4mm; margin-top: 0.4mm; }
 
         @media print {
             body { background: #fff; }
@@ -441,9 +507,9 @@ class PluginModernlabelLabel extends CommonGLPI {
 
             <label for="code-mode"><strong>Codigo:</strong></label>
             <select id="code-mode">
-                <option value="qr" <?php echo $showQr ? 'selected' : ''; ?>>QR Code (Celular)</option>
-                <option value="barcode">Cod. Barras (Leitor USB)</option>
-                <option value="none" <?php echo !$showQr ? 'selected' : ''; ?>>Sem codigo</option>
+                <option value="qr" <?php echo $codeType === 'qr' ? 'selected' : ''; ?>>QR Code (Celular)</option>
+                <option value="barcode" <?php echo $codeType === 'barcode' ? 'selected' : ''; ?>>Cod. Barras (Leitor USB)</option>
+                <option value="none" <?php echo $codeType === 'none' ? 'selected' : ''; ?>>Sem codigo</option>
             </select>
 
             <label for="copy-count"><strong>Copias por item:</strong></label>
@@ -455,13 +521,14 @@ class PluginModernlabelLabel extends CommonGLPI {
         </div>
     </div>
 
-    <div class="preview-area<?php echo !$showQr ? ' mode-none' : ''; ?>" id="preview-area">
+    <div class="preview-area<?php echo $initialSizeCls . $initialModeCls; ?>" id="preview-area">
         <div id="base-batch" style="display:contents;">
             <?php foreach ($labels as $lbl) { ?>
                 <?php
                 $safePat    = htmlspecialchars((string)$lbl['patrimonio'], ENT_QUOTES, 'UTF-8');
                 $safeName   = htmlspecialchars((string)$lbl['name'], ENT_QUOTES, 'UTF-8');
                 $safeSer    = htmlspecialchars((string)$lbl['serial'], ENT_QUOTES, 'UTF-8');
+                $safeLinked = htmlspecialchars((string)$lbl['linked_item'], ENT_QUOTES, 'UTF-8');
                 $safeLoc    = htmlspecialchars((string)$lbl['location'], ENT_QUOTES, 'UTF-8');
                 $safeDateFt = htmlspecialchars((string)$lbl['date'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -480,6 +547,9 @@ class PluginModernlabelLabel extends CommonGLPI {
                             <div class="lbl-name"><?php echo $safeName; ?></div>
                             <?php if ($showSer && !$isTicket) { ?>
                                 <div class="lbl-meta"><strong>S/N:</strong> <?php echo $safeSer; ?></div>
+                            <?php } ?>
+                            <?php if ($showSer && $isTicket && $safeLinked !== '') { ?>
+                                <div class="lbl-meta"><strong>Equip.:</strong> <?php echo $safeLinked; ?></div>
                             <?php } ?>
                             <?php if ($showLoc) { ?>
                                 <div class="lbl-loc"><strong>Local:</strong> <?php echo $safeLoc; ?></div>
@@ -505,12 +575,12 @@ class PluginModernlabelLabel extends CommonGLPI {
 
     <script>
     (function () {
-        var area       = document.getElementById('preview-area');
-        var batch      = document.getElementById('base-batch');
-        var copyInp    = document.getElementById('copy-count');
-        var sizeSel    = document.getElementById('size-preset');
-        var codeSel    = document.getElementById('code-mode');
-        var pageStyle  = document.getElementById('dynamic-page-style');
+        var area      = document.getElementById('preview-area');
+        var batch     = document.getElementById('base-batch');
+        var copyInp   = document.getElementById('copy-count');
+        var sizeSel   = document.getElementById('size-preset');
+        var codeSel   = document.getElementById('code-mode');
+        var pageStyle = document.getElementById('dynamic-page-style');
 
         if (!area || !batch) return;
 
@@ -538,6 +608,12 @@ class PluginModernlabelLabel extends CommonGLPI {
                     var h = parseInt(parts[1], 10) || 50;
                     document.documentElement.style.setProperty('--lbl-w', w + 'mm');
                     document.documentElement.style.setProperty('--lbl-h', h + 'mm');
+                    area.classList.remove('size-sm', 'size-md');
+                    if (w <= 52 || h <= 32) {
+                        area.classList.add('size-sm');
+                    } else if (w <= 65 || h <= 42) {
+                        area.classList.add('size-md');
+                    }
                     if (pageStyle) {
                         pageStyle.textContent = '@media print { @page { size: ' + w + 'mm ' + h + 'mm; margin: 0; } }';
                     }
@@ -561,7 +637,6 @@ class PluginModernlabelLabel extends CommonGLPI {
 </html>
         <?php
     }
-
     private static function generateOfflineQrSvg(string $data): string {
         if (!class_exists('TCPDF2DBarcode')) {
             $tcpdfFile = GLPI_ROOT . '/vendor/tecnickcom/tcpdf/tcpdf_barcodes_2d.php';
@@ -577,6 +652,24 @@ class PluginModernlabelLabel extends CommonGLPI {
                 if (is_string($svg) && strpos($svg, '<svg') !== false) {
                     $svg = preg_replace('/<\?xml.*?\?>\s*/s', '', $svg);
                     $svg = preg_replace('/<!DOCTYPE.*?>\s*/s', '', (string)$svg);
+                    $svg = preg_replace_callback(
+                        '/<svg\b([^>]*)>/i',
+                        static function (array $m): string {
+                            $attrs = $m[1];
+                            $w = 87;
+                            $h = 87;
+                            if (preg_match('/\bwidth=["\'](\d+(?:\.\d+)?)/i', $attrs, $wm)) {
+                                $w = $wm[1];
+                            }
+                            if (preg_match('/\bheight=["\'](\d+(?:\.\d+)?)/i', $attrs, $hm)) {
+                                $h = $hm[1];
+                            }
+                            $attrs = preg_replace('/\s*\b(width|height|viewBox)=["\'][^"\']*["\']/i', '', $attrs);
+                            return '<svg' . $attrs . ' viewBox="0 0 ' . $w . ' ' . $h . '" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">';
+                        },
+                        (string)$svg,
+                        1
+                    );
                     return trim((string)$svg);
                 }
             } catch (\Throwable $e) {
@@ -602,6 +695,24 @@ class PluginModernlabelLabel extends CommonGLPI {
                 if (is_string($svg) && strpos($svg, '<svg') !== false) {
                     $svg = preg_replace('/<\?xml.*?\?>\s*/s', '', $svg);
                     $svg = preg_replace('/<!DOCTYPE.*?>\s*/s', '', (string)$svg);
+                    $svg = preg_replace_callback(
+                        '/<svg\b([^>]*)>/i',
+                        static function (array $m): string {
+                            $attrs = $m[1];
+                            $w = 120;
+                            $h = 24;
+                            if (preg_match('/\bwidth=["\'](\d+(?:\.\d+)?)/i', $attrs, $wm)) {
+                                $w = $wm[1];
+                            }
+                            if (preg_match('/\bheight=["\'](\d+(?:\.\d+)?)/i', $attrs, $hm)) {
+                                $h = $hm[1];
+                            }
+                            $attrs = preg_replace('/\s*\b(width|height|viewBox)=["\'][^"\']*["\']/i', '', $attrs);
+                            return '<svg' . $attrs . ' viewBox="0 0 ' . $w . ' ' . $h . '" width="100%" height="100%" preserveAspectRatio="xMinYMid meet">';
+                        },
+                        (string)$svg,
+                        1
+                    );
                     return trim((string)$svg);
                 }
             } catch (\Throwable $e) {

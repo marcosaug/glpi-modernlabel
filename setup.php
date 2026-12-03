@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-define('PLUGIN_MODERNLABEL_VERSION', '1.3.0');
+define('PLUGIN_MODERNLABEL_VERSION', '1.4.0');
 define('PLUGIN_MODERNLABEL_MIN_GLPI', '10.0.0');
 
 function plugin_init_modernlabel(): void {
