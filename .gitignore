@@ -1,0 +1,7 @@
+*.bkp*
+*.tar.gz
+*.zip
+*.log
+.DS_Store
+Thumbs.db
+public/img/logo.png
