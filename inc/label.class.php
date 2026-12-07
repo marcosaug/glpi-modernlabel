@@ -245,11 +245,12 @@ class PluginModernlabelLabel extends CommonGLPI {
     <style id="dynamic-page-style">
         @media print {
             @page {
-                size: <?php echo $widthMm; ?>mm <?php echo $heightMm; ?>mm;
+                size: <?php echo $widthMm; ?>mm <?php echo $heightMm; ?>mm portrait;
                 margin: 0;
             }
         }
     </style>
+    <style>
     <style>
         :root {
             --lbl-w: <?php echo $widthMm; ?>mm;
@@ -311,108 +312,126 @@ class PluginModernlabelLabel extends CommonGLPI {
             gap: 12px;
             padding: 20px 12px;
         }
+
+        /* Card em layout Split Lateral: Texto ocupa toda a altura à esquerda, QR ocupa toda a altura à direita */
         .label-card {
             width: var(--lbl-w);
             height: var(--lbl-h);
             background: #fff;
-            border: 1.5px solid #000;
-            border-radius: 3px;
-            padding: 1.5mm 2.2mm;
+            border: 1px solid #000;
+            padding: 1mm 1.2mm;
+            display: flex;
+            flex-direction: row;
+            align-items: stretch;
+            justify-content: space-between;
+            gap: 1.2mm;
+            overflow: hidden;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+        }
+
+        /* Coluna Esquerda: aproveita 100% da altura */
+        .lbl-left {
+            flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
             overflow: hidden;
-            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
         }
+
         .lbl-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            border-bottom: 1.2px solid #000;
-            padding-bottom: 0.9mm;
-            margin-bottom: 0.9mm;
-            gap: 1.5mm;
+            border-bottom: 1px solid #000;
+            padding-bottom: 0.4mm;
+            margin-bottom: 0.4mm;
+            gap: 1mm;
         }
         .lbl-logo {
-            max-height: 4.8mm;
-            max-width: 16mm;
+            max-height: 3.4mm;
+            max-width: 11mm;
             width: auto;
             object-fit: contain;
             flex-shrink: 0;
         }
         .lbl-hdr-text {
-            font-size: 7.5pt;
+            font-size: 6pt;
             font-weight: 800;
             text-transform: uppercase;
-            letter-spacing: 0.2px;
-            line-height: 1.05;
+            line-height: 1;
             flex: 1;
+            min-width: 0;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         .lbl-id-pill {
-            font-size: 7pt;
+            font-size: 6pt;
             font-weight: 800;
             border: 1px solid #000;
-            padding: 0.3mm 1.2mm;
+            padding: 0.1mm 0.8mm;
             border-radius: 2px;
             white-space: nowrap;
             flex-shrink: 0;
         }
-        .lbl-body {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex: 1;
-            gap: 1.8mm;
-            overflow: hidden;
-        }
+
         .lbl-info {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
             justify-content: center;
-            gap: 0.7mm;
+            gap: 0.4mm;
             overflow: hidden;
         }
         .lbl-pat {
-            font-size: 10pt;
+            font-size: 8.5pt;
             font-weight: 900;
             line-height: 1.05;
-            word-break: break-all;
-        }
-        .lbl-name {
-            font-size: 7.5pt;
-            font-weight: 700;
-            line-height: 1.1;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .lbl-loc {
-            font-size: 7pt;
-            line-height: 1.15;
-            color: #000;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
+        .lbl-name {
+            font-size: 6.8pt;
+            font-weight: 700;
+            line-height: 1.05;
+            white-space: nowrap;
             overflow: hidden;
-            word-break: break-word;
+            text-overflow: ellipsis;
         }
         .lbl-meta {
-            font-size: 6.6pt;
-            line-height: 1.1;
+            font-size: 6pt;
+            line-height: 1.05;
             color: #111;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        /* Localização com destaque máximo (até 3 linhas) */
+        .lbl-loc {
+            font-size: 6.6pt;
+            font-weight: 600;
+            line-height: 1.12;
+            color: #000;
+            display: -webkit-box;
+            -webkit-line-clamp: 4;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            word-break: break-word;
+        }
+
+        /* Coluna Direita: QR Code gigante ocupando quase toda a altura da etiqueta */
         .lbl-qr {
-            width: 17mm;
-            height: 17mm;
-            padding: 0.5mm;
+            width: calc(var(--lbl-h) - 2.4mm);
+            height: calc(var(--lbl-h) - 2.4mm);
+            max-width: 26mm;
+            max-height: 26mm;
+            padding: 0.4mm;
+            background: #fff;
             flex-shrink: 0;
+            align-self: center;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -422,8 +441,9 @@ class PluginModernlabelLabel extends CommonGLPI {
             height: 100%;
             display: block;
         }
+
         .lbl-barcode {
-            margin-top: 0.5mm;
+            margin-top: 0.4mm;
             height: 6mm;
             width: 100%;
             display: none;
@@ -433,54 +453,27 @@ class PluginModernlabelLabel extends CommonGLPI {
         .lbl-barcode svg {
             height: 100%;
             max-width: 100%;
+            width: auto;
             display: block;
         }
         .mode-barcode .lbl-qr { display: none !important; }
         .mode-barcode .lbl-barcode { display: flex !important; }
-        .mode-none .lbl-qr, .mode-none .lbl-barcode { display: none !important; }
-
-        .lbl-footer {
-            border-top: 1px solid #000;
-            padding-top: 0.6mm;
-            margin-top: 0.6mm;
-            font-size: 6.2pt;
-            font-weight: 700;
-            display: flex;
-            justify-content: space-between;
-            white-space: nowrap;
-            overflow: hidden;
-        }
-
-        /* Escala automatica para etiquetas medias (60x40mm) */
-        .size-md .label-card { padding: 1.2mm 1.8mm; }
-        .size-md .lbl-logo { max-height: 3.8mm; max-width: 13mm; }
-        .size-md .lbl-hdr-text { font-size: 6.5pt; }
-        .size-md .lbl-id-pill { font-size: 6pt; padding: 0.2mm 1mm; }
-        .size-md .lbl-pat { font-size: 8.5pt; }
-        .size-md .lbl-name { font-size: 6.8pt; }
-        .size-md .lbl-loc, .size-md .lbl-meta { font-size: 6pt; }
-        .size-md .lbl-qr { width: 13.5mm; height: 13.5mm; }
-        .size-md .lbl-footer { font-size: 5.5pt; }
-
-        /* Escala automatica para etiquetas pequenas (50x30mm) */
-        .size-sm .label-card { padding: 1mm 1.4mm; }
-        .size-sm .lbl-header { padding-bottom: 0.5mm; margin-bottom: 0.5mm; }
-        .size-sm .lbl-logo { max-height: 3mm; max-width: 10mm; }
-        .size-sm .lbl-hdr-text { font-size: 5.5pt; }
-        .size-sm .lbl-id-pill { font-size: 5.2pt; padding: 0.1mm 0.8mm; }
-        .size-sm .lbl-pat { font-size: 7.2pt; }
-        .size-sm .lbl-name { font-size: 6pt; }
-        .size-sm .lbl-loc { font-size: 5.4pt; -webkit-line-clamp: 1; }
-        .size-sm .lbl-meta { display: none; }
-        .size-sm .lbl-qr { width: 10.5mm; height: 10.5mm; padding: 0.2mm; }
-        .size-sm .lbl-barcode { height: 4.5mm; }
-        .size-sm .lbl-footer { font-size: 5pt; padding-top: 0.4mm; margin-top: 0.4mm; }
-
+	.mode-none .lbl-qr, .mode-none .lbl-barcode { display: none !important; }
         @media print {
-            body { background: #fff; }
+            html, body {
+                width: var(--lbl-w);
+                height: var(--lbl-h);
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #fff;
+            }
             .toolbar { display: none !important; }
             .preview-area { padding: 0; gap: 0; display: block; }
             .label-card {
+                width: var(--lbl-w);
+                height: calc(var(--lbl-h) - 0.3mm);
+                /* Compensa o avanco minimo de 3.0mm da Brother QL-820NWB */
+                padding: 3.2mm 1.5mm 3.2mm 1.5mm;
                 border: none;
                 border-radius: 0;
                 box-shadow: none;
@@ -488,10 +481,18 @@ class PluginModernlabelLabel extends CommonGLPI {
                 break-after: page;
             }
             .label-card:last-child {
-                page-break-after: auto;
-                break-after: auto;
+                page-break-after: avoid;
+                break-after: avoid;
+            }
+            .lbl-qr {
+                /* Ajusta o QR Code para caber perfeitamente entre as margens de 3.2mm */
+                width: calc(var(--lbl-h) - 7mm);
+                height: calc(var(--lbl-h) - 7mm);
             }
         }
+
+    </style>
+
     </style>
 </head>
 <body>
@@ -500,9 +501,10 @@ class PluginModernlabelLabel extends CommonGLPI {
             <label for="size-preset"><strong>Tamanho:</strong></label>
             <select id="size-preset">
                 <option value="<?php echo "{$widthMm}x{$heightMm}"; ?>" selected>Padrao (<?php echo "{$widthMm}x{$heightMm}mm"; ?>)</option>
-                <option value="80x50">80x50mm (Gabinete / Chamado)</option>
-                <option value="60x40">60x40mm (Monitor / Impressora)</option>
-                <option value="50x30">50x30mm (Fontes / Perifericos)</option>
+                <option value="62x30">62x30mm (Brother DK-2205 Compacta)</option>
+                <option value="62x40">62x40mm (Brother DK-2205 Media)</option>
+                <option value="62x50">62x50mm (Brother DK-2205 Grande)</option>
+                <option value="80x50">80x50mm (Etiqueta Larga)</option>
             </select>
 
             <label for="code-mode"><strong>Codigo:</strong></label>
@@ -533,41 +535,36 @@ class PluginModernlabelLabel extends CommonGLPI {
                 $safeDateFt = htmlspecialchars((string)$lbl['date'], ENT_QUOTES, 'UTF-8');
                 ?>
                 <div class="label-card">
-                    <div class="lbl-header">
-                        <?php if ($safeLogo !== '') { ?>
-                            <img src="<?php echo $safeLogo; ?>" alt="Logo" class="lbl-logo">
-                        <?php } ?>
-                        <div class="lbl-hdr-text"><?php echo $safeHdr; ?></div>
-                        <div class="lbl-id-pill">#<?php echo (int)$lbl['id']; ?></div>
-                    </div>
+                    <div class="lbl-left">
+                        <div class="lbl-header">
+                            <?php if ($safeLogo !== '') { ?>
+                                <img src="<?php echo $safeLogo; ?>" alt="Logo" class="lbl-logo">
+                            <?php } ?>
+                            <div class="lbl-hdr-text"><?php echo $safeHdr; ?></div>
+                            <div class="lbl-id-pill">#<?php echo (int)$lbl['id']; ?></div>
+                        </div>
 
-                    <div class="lbl-body">
                         <div class="lbl-info">
                             <div class="lbl-pat"><?php echo $isTicket ? $safePat : ('PAT: ' . $safePat); ?></div>
                             <div class="lbl-name"><?php echo $safeName; ?></div>
                             <?php if ($showSer && !$isTicket) { ?>
                                 <div class="lbl-meta"><strong>S/N:</strong> <?php echo $safeSer; ?></div>
                             <?php } ?>
-                            <?php if ($showSer && $isTicket && $safeLinked !== '') { ?>
-                                <div class="lbl-meta"><strong>Equip.:</strong> <?php echo $safeLinked; ?></div>
-                            <?php } ?>
                             <?php if ($showLoc) { ?>
-                                <div class="lbl-loc"><strong>Local:</strong> <?php echo $safeLoc; ?></div>
+                                <div class="lbl-loc"><strong>Loc:</strong> <?php echo $safeLoc; ?></div>
                             <?php } ?>
                             <?php if (!empty($lbl['bar_svg'])) { ?>
                                 <div class="lbl-barcode"><?php echo $lbl['bar_svg']; ?></div>
                             <?php } ?>
                         </div>
 
-                        <?php if (!empty($lbl['qr_svg'])) { ?>
-                            <div class="lbl-qr"><?php echo $lbl['qr_svg']; ?></div>
-                        <?php } ?>
                     </div>
 
-                    <div class="lbl-footer">
-                        <span><?php echo $safeType; ?></span>
-                        <span><?php echo $safeDateFt; ?></span>
-                    </div>
+                    <?php if (!empty($lbl['qr_svg'])) { ?>
+                        <div class="lbl-qr"><?php echo $lbl['qr_svg']; ?></div>
+                    <?php } ?>
+                </div>
+
                 </div>
             <?php } ?>
         </div>
@@ -647,8 +644,8 @@ class PluginModernlabelLabel extends CommonGLPI {
 
         if (class_exists('TCPDF2DBarcode')) {
             try {
-                $barcode = new TCPDF2DBarcode($data, 'QRCODE,M');
-                $svg     = $barcode->getBarcodeSVGcode(3, 3, 'black');
+                $barcode = new TCPDF2DBarcode($data, 'QRCODE,L');
+                $svg     = $barcode->getBarcodeSVGcode(4, 4, 'black');
                 if (is_string($svg) && strpos($svg, '<svg') !== false) {
                     $svg = preg_replace('/<\?xml.*?\?>\s*/s', '', $svg);
                     $svg = preg_replace('/<!DOCTYPE.*?>\s*/s', '', (string)$svg);
