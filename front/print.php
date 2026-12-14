@@ -36,7 +36,7 @@ if (isset($_GET['ids'])) {
     }
 }
 
-$rawIds = array_values(array_unique($rawIds));
+$rawIds = array_slice(array_values(array_unique($rawIds)), 0, 100);
 if (empty($rawIds)) {
     Html::displayErrorAndDie(__('Nenhum ID valido informado.', 'modernlabel'));
 }

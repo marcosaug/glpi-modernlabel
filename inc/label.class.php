@@ -110,9 +110,13 @@ class PluginModernlabelLabel extends CommonGLPI {
     public static function renderLabelPage(string $itemtype, array $ids): void {
         global $DB, $CFG_GLPI;
 
+        if (!in_array($itemtype, self::getSupportedTypes(), true) || !class_exists($itemtype)) {
+            Html::displayErrorAndDie(__('Tipo de item invalido para etiqueta.', 'modernlabel'));
+        }
+
         $cfg      = Config::getConfigurationValues('plugin:modernlabel');
-        $widthMm  = max(20, min(210, (int)($cfg['width_mm'] ?? 80)));
-        $heightMm = max(15, min(297, (int)($cfg['height_mm'] ?? 50)));
+        $widthMm  = max(20, min(210, (int)($cfg['width_mm'] ?? 60)));
+        $heightMm = max(15, min(297, (int)($cfg['height_mm'] ?? 30)));
         $hdrText  = trim((string)($cfg['header_txt'] ?? 'PATRIMONIO TI'));
         $codeType = (string)($cfg['code_type'] ?? (($cfg['show_qr'] ?? '1') === '1' ? 'qr' : 'none'));
         $showSer  = ($cfg['show_ser'] ?? '1') === '1';
@@ -129,21 +133,22 @@ class PluginModernlabelLabel extends CommonGLPI {
         }
 
         $labels = [];
-        foreach ($ids as $id) {
-            $item = new $itemtype();
-            if (!$item->getFromDB((int)$id)) {
+        foreach (array_slice($ids, 0, 100) as $id) {
+            $intId = (int)$id;
+            $item  = new $itemtype();
+            if ($intId <= 0 || !$item->getFromDB($intId) || !$item->can($intId, READ)) {
                 continue;
             }
 
             $fields     = $item->fields;
-            $assetName  = trim((string)($fields['name'] ?? ('#' . $id)));
+            $assetName  = trim((string)($fields['name'] ?? ('#' . $intId)));
             $patrimonio = trim((string)($fields['otherserial'] ?? ''));
             $serial     = trim((string)($fields['serial'] ?? ''));
             $linkedStr  = '';
             $dateFooter = date('d/m/Y');
 
             if ($isTicket) {
-                $patrimonio = 'CHAMADO #' . $id;
+                $patrimonio = 'CHAMADO #' . $intId;
                 if (!empty($fields['date'])) {
                     $dateFooter = date('d/m/Y H:i', strtotime((string)$fields['date']));
                 }
@@ -152,13 +157,13 @@ class PluginModernlabelLabel extends CommonGLPI {
                     $itRes  = $DB->request([
                         'SELECT' => ['itemtype', 'items_id'],
                         'FROM'   => 'glpi_items_tickets',
-                        'WHERE'  => ['tickets_id' => (int)$id],
+                        'WHERE'  => ['tickets_id' => $intId],
                         'LIMIT'  => 2
                     ]);
                     foreach ($itRes as $row) {
                         $subType = (string)$row['itemtype'];
                         $subId   = (int)$row['items_id'];
-                        if (class_exists($subType) && $subId > 0) {
+                        if ($subId > 0 && class_exists($subType) && is_a($subType, CommonDBTM::class, true)) {
                             $subObj = new $subType();
                             if ($subObj->getFromDB($subId)) {
                                 $sName = trim((string)($subObj->fields['name'] ?? ''));
@@ -170,6 +175,9 @@ class PluginModernlabelLabel extends CommonGLPI {
                     if (!empty($itList)) {
                         $linkedStr = implode(', ', $itList);
                     }
+                }
+                if ($linkedStr === '') {
+                    $linkedStr = self::extractTicketAssetHint($DB, $intId, (string)($fields['content'] ?? ''));
                 }
             }
 
@@ -194,12 +202,12 @@ class PluginModernlabelLabel extends CommonGLPI {
                 $locDisplay = 'TI / Geral';
             }
 
-            $assetUrl    = $baseHost . $itemtype::getFormURLWithID((int)$id, false);
-            $barcodeData = $isTicket ? (string)$id : ($patrimonio !== '' ? $patrimonio : (string)$id);
+            $assetUrl    = $baseHost . $itemtype::getFormURLWithID($intId, false);
+            $barcodeData = $isTicket ? (string)$intId : ($patrimonio !== '' ? $patrimonio : (string)$intId);
 
             $labels[] = [
-                'id'          => (int)$id,
-                'patrimonio'  => $patrimonio !== '' ? $patrimonio : ('ID-' . $id),
+                'id'          => $intId,
+                'patrimonio'  => $patrimonio !== '' ? $patrimonio : ('ID-' . $intId),
                 'name'        => $assetName,
                 'serial'      => $serial !== '' ? $serial : '-',
                 'linked_item' => $linkedStr,
@@ -235,405 +243,156 @@ class PluginModernlabelLabel extends CommonGLPI {
             $initialModeCls = ' mode-none';
         }
 
+        $presets = [
+            '60x30' => '60x30mm (Brother QL-820NWB Compacta)',
+            '62x30' => '62x30mm (Brother DK-2205 Compacta)',
+            '62x40' => '62x40mm (Brother DK-2205 Media)',
+            '62x50' => '62x50mm (Brother DK-2205 Grande)',
+            '80x50' => '80x50mm (Etiqueta Larga)',
+        ];
+        $defaultKey = "{$widthMm}x{$heightMm}";
+
         header('Content-Type: text/html; charset=utf-8');
-        ?>
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <title>Etiqueta(s) - <?php echo $safeType; ?></title>
-    <style id="dynamic-page-style">
-        @media print {
-            @page {
-                size: <?php echo $widthMm; ?>mm <?php echo $heightMm; ?>mm portrait;
-                margin: 0;
+        echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">';
+        echo '<title>Etiqueta(s) - ' . $safeType . '</title>';
+        echo '<style id="dynamic-page-style">@media print { @page { size: ' . $widthMm . 'mm ' . $heightMm . 'mm portrait; margin: 0; } }</style>';
+        echo '<style>';
+        echo ':root { --lbl-w: ' . $widthMm . 'mm; --lbl-h: ' . $heightMm . 'mm; }';
+        echo '* { box-sizing: border-box; margin: 0; padding: 0; }';
+        echo 'body { font-family: Arial, Helvetica, sans-serif; background: #eef2f6; color: #000; }';
+        echo '.toolbar { position: sticky; top: 0; z-index: 100; background: #172554; color: #fff; padding: 10px 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }';
+        echo '.toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }';
+        echo '.toolbar input[type="number"], .toolbar select { padding: 4px 8px; border-radius: 4px; border: 1px solid #93c5fd; font-weight: 700; font-size: 12.5px; }';
+        echo '.toolbar input[type="number"] { width: 60px; text-align: center; }';
+        echo '.btn { border: none; border-radius: 6px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: #fff; }';
+        echo '.btn-print { background: #2563eb; } .btn-close { background: #475569; }';
+        echo '.preview-area { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 12px; }';
+        echo '.label-card { width: var(--lbl-w); height: var(--lbl-h); background: #fff; border: 1px solid #000; padding: 1mm 1.2mm; display: flex; flex-direction: row; align-items: stretch; justify-content: space-between; gap: 1.2mm; overflow: hidden; box-shadow: 0 3px 10px rgba(0,0,0,0.12); }';
+        echo '.lbl-left { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }';
+        echo '.lbl-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 0.4mm; margin-bottom: 0.4mm; gap: 1mm; }';
+        echo '.lbl-logo { max-height: 3.4mm; max-width: 11mm; width: auto; object-fit: contain; flex-shrink: 0; }';
+        echo '.lbl-hdr-text { font-size: 6pt; font-weight: 800; text-transform: uppercase; line-height: 1; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }';
+        echo '.lbl-id-pill { font-size: 6pt; font-weight: 800; border: 1px solid #000; padding: 0.1mm 0.8mm; border-radius: 2px; white-space: nowrap; flex-shrink: 0; }';
+        echo '.lbl-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.4mm; overflow: hidden; }';
+        echo '.lbl-pat { font-size: 8.5pt; font-weight: 900; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }';
+        echo '.lbl-name { font-size: 6.8pt; font-weight: 700; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }';
+        echo '.lbl-meta { font-size: 6pt; line-height: 1.05; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }';
+        echo '.lbl-loc { font-size: 6.6pt; font-weight: 600; line-height: 1.12; color: #000; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }';
+        echo '.lbl-qr { width: calc(var(--lbl-h) - 2.4mm); height: calc(var(--lbl-h) - 2.4mm); max-width: 26mm; max-height: 26mm; padding: 0.4mm; background: #fff; flex-shrink: 0; align-self: center; display: flex; align-items: center; justify-content: center; }';
+        echo '.lbl-qr svg { width: 100%; height: 100%; display: block; }';
+        echo '.lbl-barcode { margin-top: 0.4mm; height: 6mm; width: 100%; display: none; align-items: center; justify-content: flex-start; }';
+        echo '.lbl-barcode svg { height: 100%; max-width: 100%; width: auto; display: block; }';
+        echo '.mode-barcode .lbl-qr { display: none !important; } .mode-barcode .lbl-barcode { display: flex !important; }';
+        echo '.mode-none .lbl-qr, .mode-none .lbl-barcode { display: none !important; }';
+        echo '@media print {';
+        echo 'html, body { width: var(--lbl-w); height: var(--lbl-h); margin: 0 !important; padding: 0 !important; background: #fff; }';
+        echo '.toolbar { display: none !important; }';
+        echo '.preview-area { padding: 0; gap: 0; display: block; }';
+        echo '.label-card { width: var(--lbl-w); height: calc(var(--lbl-h) - 0.3mm); padding: 3.2mm 1.5mm 3.2mm 1.5mm; border: none; border-radius: 0; box-shadow: none; page-break-after: always; break-after: page; }';
+        echo '.label-card:last-child { page-break-after: avoid; break-after: avoid; }';
+        echo '.lbl-qr { width: calc(var(--lbl-h) - 7mm); height: calc(var(--lbl-h) - 7mm); }';
+        echo '}';
+        echo '</style></head><body>';
+        echo '<div class="toolbar"><div class="toolbar-controls">';
+        echo '<label for="size-preset"><strong>Tamanho:</strong></label><select id="size-preset">';
+        if (!isset($presets[$defaultKey])) {
+            echo '<option value="' . $defaultKey . '" selected>Padrao (' . $defaultKey . 'mm)</option>';
+        }
+        foreach ($presets as $pVal => $pLabel) {
+            $sel = ($pVal === $defaultKey) ? ' selected' : '';
+            echo '<option value="' . $pVal . '"' . $sel . '>' . $pLabel . '</option>';
+        }
+        echo '</select>';
+
+        echo '<label for="code-mode"><strong>Codigo:</strong></label><select id="code-mode">';
+        echo '<option value="qr"' . ($codeType === 'qr' ? ' selected' : '') . '>QR Code (Celular)</option>';
+        echo '<option value="barcode"' . ($codeType === 'barcode' ? ' selected' : '') . '>Cod. Barras (Leitor USB)</option>';
+        echo '<option value="none"' . ($codeType === 'none' ? ' selected' : '') . '>Sem codigo</option>';
+        echo '</select>';
+
+        echo '<label for="copy-count"><strong>Copias por item:</strong></label>';
+        echo '<input type="number" id="copy-count" min="1" max="50" value="1">';
+        echo '</div><div style="display:flex; gap:8px;">';
+        echo '<button type="button" class="btn btn-print" onclick="window.print()">Imprimir Etiqueta(s)</button>';
+        echo '<button type="button" class="btn btn-close" onclick="window.close()">Fechar</button>';
+        echo '</div></div>';
+
+        echo '<div class="preview-area' . $initialSizeCls . $initialModeCls . '" id="preview-area">';
+        echo '<div id="base-batch" style="display:contents;">';
+        foreach ($labels as $lbl) {
+            $safePat    = htmlspecialchars((string)$lbl['patrimonio'], ENT_QUOTES, 'UTF-8');
+            $safeName   = htmlspecialchars((string)$lbl['name'], ENT_QUOTES, 'UTF-8');
+            $safeSer    = htmlspecialchars((string)$lbl['serial'], ENT_QUOTES, 'UTF-8');
+            $safeLinked = htmlspecialchars((string)$lbl['linked_item'], ENT_QUOTES, 'UTF-8');
+            $safeLoc    = htmlspecialchars((string)$lbl['location'], ENT_QUOTES, 'UTF-8');
+
+            echo '<div class="label-card"><div class="lbl-left">';
+            echo '<div class="lbl-header">';
+            if ($safeLogo !== '') {
+                echo '<img src="' . $safeLogo . '" alt="Logo" class="lbl-logo">';
             }
-        }
-    </style>
-    <style>
-    <style>
-        :root {
-            --lbl-w: <?php echo $widthMm; ?>mm;
-            --lbl-h: <?php echo $heightMm; ?>mm;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: Arial, Helvetica, sans-serif;
-            background: #eef2f6;
-            color: #000;
-        }
-        .toolbar {
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: #172554;
-            color: #fff;
-            padding: 10px 20px;
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            font-size: 13px;
-        }
-        .toolbar-controls {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 10px;
-        }
-        .toolbar input[type="number"], .toolbar select {
-            padding: 4px 8px;
-            border-radius: 4px;
-            border: 1px solid #93c5fd;
-            font-weight: 700;
-            font-size: 12.5px;
-        }
-        .toolbar input[type="number"] {
-            width: 60px;
-            text-align: center;
-        }
-        .btn {
-            border: none;
-            border-radius: 6px;
-            padding: 7px 14px;
-            font-size: 12.5px;
-            font-weight: 600;
-            cursor: pointer;
-            color: #fff;
-        }
-        .btn-print { background: #2563eb; }
-        .btn-close { background: #475569; }
+            echo '<div class="lbl-hdr-text">' . $safeHdr . '</div>';
+            echo '<div class="lbl-id-pill">#' . (int)$lbl['id'] . '</div>';
+            echo '</div>';
 
-        .preview-area {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 12px;
-            padding: 20px 12px;
-        }
-
-        /* Card em layout Split Lateral: Texto ocupa toda a altura à esquerda, QR ocupa toda a altura à direita */
-        .label-card {
-            width: var(--lbl-w);
-            height: var(--lbl-h);
-            background: #fff;
-            border: 1px solid #000;
-            padding: 1mm 1.2mm;
-            display: flex;
-            flex-direction: row;
-            align-items: stretch;
-            justify-content: space-between;
-            gap: 1.2mm;
-            overflow: hidden;
-            box-shadow: 0 3px 10px rgba(0,0,0,0.12);
-        }
-
-        /* Coluna Esquerda: aproveita 100% da altura */
-        .lbl-left {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            overflow: hidden;
-        }
-
-        .lbl-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid #000;
-            padding-bottom: 0.4mm;
-            margin-bottom: 0.4mm;
-            gap: 1mm;
-        }
-        .lbl-logo {
-            max-height: 3.4mm;
-            max-width: 11mm;
-            width: auto;
-            object-fit: contain;
-            flex-shrink: 0;
-        }
-        .lbl-hdr-text {
-            font-size: 6pt;
-            font-weight: 800;
-            text-transform: uppercase;
-            line-height: 1;
-            flex: 1;
-            min-width: 0;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .lbl-id-pill {
-            font-size: 6pt;
-            font-weight: 800;
-            border: 1px solid #000;
-            padding: 0.1mm 0.8mm;
-            border-radius: 2px;
-            white-space: nowrap;
-            flex-shrink: 0;
-        }
-
-        .lbl-info {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 0.4mm;
-            overflow: hidden;
-        }
-        .lbl-pat {
-            font-size: 8.5pt;
-            font-weight: 900;
-            line-height: 1.05;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .lbl-name {
-            font-size: 6.8pt;
-            font-weight: 700;
-            line-height: 1.05;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .lbl-meta {
-            font-size: 6pt;
-            line-height: 1.05;
-            color: #111;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        /* Localização com destaque máximo (até 3 linhas) */
-        .lbl-loc {
-            font-size: 6.6pt;
-            font-weight: 600;
-            line-height: 1.12;
-            color: #000;
-            display: -webkit-box;
-            -webkit-line-clamp: 4;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            word-break: break-word;
-        }
-
-        /* Coluna Direita: QR Code gigante ocupando quase toda a altura da etiqueta */
-        .lbl-qr {
-            width: calc(var(--lbl-h) - 2.4mm);
-            height: calc(var(--lbl-h) - 2.4mm);
-            max-width: 26mm;
-            max-height: 26mm;
-            padding: 0.4mm;
-            background: #fff;
-            flex-shrink: 0;
-            align-self: center;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .lbl-qr svg {
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
-
-        .lbl-barcode {
-            margin-top: 0.4mm;
-            height: 6mm;
-            width: 100%;
-            display: none;
-            align-items: center;
-            justify-content: flex-start;
-        }
-        .lbl-barcode svg {
-            height: 100%;
-            max-width: 100%;
-            width: auto;
-            display: block;
-        }
-        .mode-barcode .lbl-qr { display: none !important; }
-        .mode-barcode .lbl-barcode { display: flex !important; }
-	.mode-none .lbl-qr, .mode-none .lbl-barcode { display: none !important; }
-        @media print {
-            html, body {
-                width: var(--lbl-w);
-                height: var(--lbl-h);
-                margin: 0 !important;
-                padding: 0 !important;
-                background: #fff;
+            echo '<div class="lbl-info">';
+            echo '<div class="lbl-pat">' . ($isTicket ? $safePat : ('PAT: ' . $safePat)) . '</div>';
+            echo '<div class="lbl-name">' . $safeName . '</div>';
+            if ($showSer && !$isTicket) {
+                echo '<div class="lbl-meta"><strong>S/N:</strong> ' . $safeSer . '</div>';
+            } elseif ($isTicket && $safeLinked !== '') {
+                echo '<div class="lbl-meta"><strong>Pat/Equip:</strong> ' . $safeLinked . '</div>';
             }
-            .toolbar { display: none !important; }
-            .preview-area { padding: 0; gap: 0; display: block; }
-            .label-card {
-                width: var(--lbl-w);
-                height: calc(var(--lbl-h) - 0.3mm);
-                /* Compensa o avanco minimo de 3.0mm da Brother QL-820NWB */
-                padding: 3.2mm 1.5mm 3.2mm 1.5mm;
-                border: none;
-                border-radius: 0;
-                box-shadow: none;
-                page-break-after: always;
-                break-after: page;
+            if ($showLoc) {
+                echo '<div class="lbl-loc"><strong>Loc:</strong> ' . $safeLoc . '</div>';
             }
-            .label-card:last-child {
-                page-break-after: avoid;
-                break-after: avoid;
+            if (!empty($lbl['bar_svg'])) {
+                echo '<div class="lbl-barcode">' . $lbl['bar_svg'] . '</div>';
             }
-            .lbl-qr {
-                /* Ajusta o QR Code para caber perfeitamente entre as margens de 3.2mm */
-                width: calc(var(--lbl-h) - 7mm);
-                height: calc(var(--lbl-h) - 7mm);
+            echo '</div></div>';
+
+            if (!empty($lbl['qr_svg'])) {
+                echo '<div class="lbl-qr">' . $lbl['qr_svg'] . '</div>';
             }
+            echo '</div>';
         }
+        echo '</div></div>';
 
-    </style>
-
-    </style>
-</head>
-<body>
-    <div class="toolbar">
-        <div class="toolbar-controls">
-            <label for="size-preset"><strong>Tamanho:</strong></label>
-            <select id="size-preset">
-                <option value="<?php echo "{$widthMm}x{$heightMm}"; ?>" selected>Padrao (<?php echo "{$widthMm}x{$heightMm}mm"; ?>)</option>
-                <option value="62x30">62x30mm (Brother DK-2205 Compacta)</option>
-                <option value="62x40">62x40mm (Brother DK-2205 Media)</option>
-                <option value="62x50">62x50mm (Brother DK-2205 Grande)</option>
-                <option value="80x50">80x50mm (Etiqueta Larga)</option>
-            </select>
-
-            <label for="code-mode"><strong>Codigo:</strong></label>
-            <select id="code-mode">
-                <option value="qr" <?php echo $codeType === 'qr' ? 'selected' : ''; ?>>QR Code (Celular)</option>
-                <option value="barcode" <?php echo $codeType === 'barcode' ? 'selected' : ''; ?>>Cod. Barras (Leitor USB)</option>
-                <option value="none" <?php echo $codeType === 'none' ? 'selected' : ''; ?>>Sem codigo</option>
-            </select>
-
-            <label for="copy-count"><strong>Copias por item:</strong></label>
-            <input type="number" id="copy-count" min="1" max="50" value="1">
-        </div>
-        <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-print" onclick="window.print()">Imprimir Etiqueta(s)</button>
-            <button type="button" class="btn btn-close" onclick="window.close()">Fechar</button>
-        </div>
-    </div>
-
-    <div class="preview-area<?php echo $initialSizeCls . $initialModeCls; ?>" id="preview-area">
-        <div id="base-batch" style="display:contents;">
-            <?php foreach ($labels as $lbl) { ?>
-                <?php
-                $safePat    = htmlspecialchars((string)$lbl['patrimonio'], ENT_QUOTES, 'UTF-8');
-                $safeName   = htmlspecialchars((string)$lbl['name'], ENT_QUOTES, 'UTF-8');
-                $safeSer    = htmlspecialchars((string)$lbl['serial'], ENT_QUOTES, 'UTF-8');
-                $safeLinked = htmlspecialchars((string)$lbl['linked_item'], ENT_QUOTES, 'UTF-8');
-                $safeLoc    = htmlspecialchars((string)$lbl['location'], ENT_QUOTES, 'UTF-8');
-                $safeDateFt = htmlspecialchars((string)$lbl['date'], ENT_QUOTES, 'UTF-8');
-                ?>
-                <div class="label-card">
-                    <div class="lbl-left">
-                        <div class="lbl-header">
-                            <?php if ($safeLogo !== '') { ?>
-                                <img src="<?php echo $safeLogo; ?>" alt="Logo" class="lbl-logo">
-                            <?php } ?>
-                            <div class="lbl-hdr-text"><?php echo $safeHdr; ?></div>
-                            <div class="lbl-id-pill">#<?php echo (int)$lbl['id']; ?></div>
-                        </div>
-
-                        <div class="lbl-info">
-                            <div class="lbl-pat"><?php echo $isTicket ? $safePat : ('PAT: ' . $safePat); ?></div>
-                            <div class="lbl-name"><?php echo $safeName; ?></div>
-                            <?php if ($showSer && !$isTicket) { ?>
-                                <div class="lbl-meta"><strong>S/N:</strong> <?php echo $safeSer; ?></div>
-                            <?php } ?>
-                            <?php if ($showLoc) { ?>
-                                <div class="lbl-loc"><strong>Loc:</strong> <?php echo $safeLoc; ?></div>
-                            <?php } ?>
-                            <?php if (!empty($lbl['bar_svg'])) { ?>
-                                <div class="lbl-barcode"><?php echo $lbl['bar_svg']; ?></div>
-                            <?php } ?>
-                        </div>
-
-                    </div>
-
-                    <?php if (!empty($lbl['qr_svg'])) { ?>
-                        <div class="lbl-qr"><?php echo $lbl['qr_svg']; ?></div>
-                    <?php } ?>
-                </div>
-
-                </div>
-            <?php } ?>
-        </div>
-    </div>
-
-    <script>
-    (function () {
-        var area      = document.getElementById('preview-area');
-        var batch     = document.getElementById('base-batch');
-        var copyInp   = document.getElementById('copy-count');
-        var sizeSel   = document.getElementById('size-preset');
-        var codeSel   = document.getElementById('code-mode');
-        var pageStyle = document.getElementById('dynamic-page-style');
-
-        if (!area || !batch) return;
-
-        var templateHtml = batch.innerHTML;
-
-        if (copyInp) {
-            copyInp.addEventListener('input', function () {
-                var qty = parseInt(this.value, 10) || 1;
-                if (qty < 1) qty = 1;
-                if (qty > 50) qty = 50;
-
-                var html = '';
-                for (var i = 0; i < qty; i++) {
-                    html += templateHtml;
-                }
-                batch.innerHTML = html;
-            });
-        }
-
-        if (sizeSel) {
-            sizeSel.addEventListener('change', function () {
-                var parts = this.value.split('x');
-                if (parts.length === 2) {
-                    var w = parseInt(parts[0], 10) || 80;
-                    var h = parseInt(parts[1], 10) || 50;
-                    document.documentElement.style.setProperty('--lbl-w', w + 'mm');
-                    document.documentElement.style.setProperty('--lbl-h', h + 'mm');
-                    area.classList.remove('size-sm', 'size-md');
-                    if (w <= 52 || h <= 32) {
-                        area.classList.add('size-sm');
-                    } else if (w <= 65 || h <= 42) {
-                        area.classList.add('size-md');
-                    }
-                    if (pageStyle) {
-                        pageStyle.textContent = '@media print { @page { size: ' + w + 'mm ' + h + 'mm; margin: 0; } }';
-                    }
-                }
-            });
-        }
-
-        if (codeSel) {
-            codeSel.addEventListener('change', function () {
-                area.classList.remove('mode-barcode', 'mode-none');
-                if (this.value === 'barcode') {
-                    area.classList.add('mode-barcode');
-                } else if (this.value === 'none') {
-                    area.classList.add('mode-none');
-                }
-            });
-        }
-    })();
-    </script>
-</body>
-</html>
-        <?php
+        echo '<script>(function(){';
+        echo 'var area=document.getElementById("preview-area"),batch=document.getElementById("base-batch"),copyInp=document.getElementById("copy-count"),sizeSel=document.getElementById("size-preset"),codeSel=document.getElementById("code-mode"),pageStyle=document.getElementById("dynamic-page-style");';
+        echo 'if(!area||!batch)return;var templateHtml=batch.innerHTML;';
+        echo 'if(copyInp){copyInp.addEventListener("input",function(){var qty=parseInt(this.value,10)||1;if(qty<1)qty=1;if(qty>50)qty=50;var html="";for(var i=0;i<qty;i++){html+=templateHtml;}batch.innerHTML=html;});}';
+        echo 'if(sizeSel){sizeSel.addEventListener("change",function(){var p=this.value.split("x");if(p.length===2){var w=parseInt(p[0],10)||60,h=parseInt(p[1],10)||30;document.documentElement.style.setProperty("--lbl-w",w+"mm");document.documentElement.style.setProperty("--lbl-h",h+"mm");area.classList.remove("size-sm","size-md");if(w<=52||h<=32){area.classList.add("size-sm");}else if(w<=65||h<=42){area.classList.add("size-md");}if(pageStyle){pageStyle.textContent="@media print { @page { size: "+w+"mm "+h+"mm portrait; margin: 0; } }";}}});}';
+        echo 'if(codeSel){codeSel.addEventListener("change",function(){area.classList.remove("mode-barcode","mode-none");if(this.value==="barcode"){area.classList.add("mode-barcode");}else if(this.value==="none"){area.classList.add("mode-none");}});';
+        echo '}})();</script></body></html>';
     }
+    private static function extractTicketAssetHint($DB, int $ticketId, string $rawContent): string {
+        $texts = [];
+        $taskIt = $DB->request([
+            'SELECT' => ['content'],
+            'FROM'   => 'glpi_tickettasks',
+            'WHERE'  => ['tickets_id' => $ticketId],
+            'ORDER'  => ['date DESC'],
+            'LIMIT'  => 5
+        ]);
+        foreach ($taskIt as $tRow) {
+            if (!empty($tRow['content'])) {
+                $texts[] = trim(strip_tags(html_entity_decode((string)$tRow['content'], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            }
+        }
+        $texts[] = trim(strip_tags(html_entity_decode($rawContent, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+
+        foreach ($texts as $txt) {
+            if ($txt !== '' && preg_match('/^(?:Patrim[oô]nio(?:\s+ou\s+N\/S)?|N\/S|Serial)\s*:\s*([^\r\n]+)/imu', $txt, $m)) {
+                $val = trim($m[1]);
+                if ($val !== '' && !preg_match('/^[-_\/.\s]+$/', $val) && !preg_match('/^(n\/a|nao informado|não informado)$/iu', $val)) {
+                    return $val;
+                }
+            }
+        }
+        return '';
+    }
+
     private static function generateOfflineQrSvg(string $data): string {
         if (!class_exists('TCPDF2DBarcode')) {
             $tcpdfFile = GLPI_ROOT . '/vendor/tecnickcom/tcpdf/tcpdf_barcodes_2d.php';

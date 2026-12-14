@@ -5,10 +5,10 @@ declare(strict_types=1);
 function plugin_modernlabel_install(): bool {
     $current = Config::getConfigurationValues('plugin:modernlabel');
     $defaults = [
-        'width_mm'   => '80',
-        'height_mm'  => '50',
+        'width_mm'   => '60',
+        'height_mm'  => '30',
         'header_txt' => 'PATRIMONIO TI',
-        'logo_b64'   => '',
+        'code_type'  => 'qr',
         'show_qr'    => '1',
         'show_ser'   => '1',
         'show_loc'   => '1',

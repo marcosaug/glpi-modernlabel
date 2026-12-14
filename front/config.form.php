@@ -14,8 +14,8 @@ $logoFs  = $logoDir . '/logo.png';
 $formUrl = $CFG_GLPI['root_doc'] . '/plugins/modernlabel/front/config.form.php';
 
 if (isset($_POST['save_config'])) {
-    $width  = max(20, min(210, (int)($_POST['width_mm'] ?? 80)));
-    $height = max(15, min(297, (int)($_POST['height_mm'] ?? 50)));
+    $width  = max(20, min(210, (int)($_POST['width_mm'] ?? 60)));
+    $height = max(15, min(297, (int)($_POST['height_mm'] ?? 30)));
     $header = trim((string)($_POST['header_txt'] ?? 'PATRIMONIO TI'));
 
     $allowedCodes = ['qr', 'barcode', 'none'];
@@ -28,11 +28,17 @@ if (isset($_POST['save_config'])) {
     } elseif (!empty($_POST['logo_data']) && preg_match('/^data:image\/(png|jpeg|jpg|webp|gif);base64,(.+)$/i', (string)$_POST['logo_data'], $m)) {
         $bin = base64_decode($m[2], true);
         if ($bin !== false && strlen($bin) <= 1048576) {
-            if (!is_dir($logoDir)) {
-                @mkdir($logoDir, 0755, true);
-            }
-            if (@file_put_contents($logoFs, $bin) === false) {
-                Session::addMessageAfterRedirect(__('Sem permissao para gravar em public/img/logo.png.', 'modernlabel'), false, ERROR);
+            $imgInfo      = @getimagesizefromstring($bin);
+            $allowedMimes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+            if ($imgInfo !== false && in_array($imgInfo['mime'] ?? '', $allowedMimes, true)) {
+                if (!is_dir($logoDir)) {
+                    @mkdir($logoDir, 0755, true);
+                }
+                if (@file_put_contents($logoFs, $bin) === false) {
+                    Session::addMessageAfterRedirect(__('Sem permissao para gravar em public/img/logo.png.', 'modernlabel'), false, ERROR);
+                }
+            } else {
+                Session::addMessageAfterRedirect(__('Arquivo de logotipo invalido ou corrompido.', 'modernlabel'), false, ERROR);
             }
         }
     }
@@ -52,8 +58,8 @@ if (isset($_POST['save_config'])) {
 }
 
 $cfg      = Config::getConfigurationValues($context);
-$wVal     = htmlspecialchars((string)($cfg['width_mm'] ?? '80'), ENT_QUOTES, 'UTF-8');
-$hVal     = htmlspecialchars((string)($cfg['height_mm'] ?? '50'), ENT_QUOTES, 'UTF-8');
+$wVal     = htmlspecialchars((string)($cfg['width_mm'] ?? '60'), ENT_QUOTES, 'UTF-8');
+$hVal     = htmlspecialchars((string)($cfg['height_mm'] ?? '30'), ENT_QUOTES, 'UTF-8');
 $hdrVal   = htmlspecialchars((string)($cfg['header_txt'] ?? 'PATRIMONIO TI'), ENT_QUOTES, 'UTF-8');
 $hasLogo  = file_exists($logoFs);
 $logoUrl  = $hasLogo ? ($CFG_GLPI['root_doc'] . '/plugins/modernlabel/public/img/logo.png?v=' . filemtime($logoFs)) : '';
@@ -136,3 +142,4 @@ document.getElementById("logo_picker").addEventListener("change", function(e) {
 </script>';
 
 Html::footer();
+
